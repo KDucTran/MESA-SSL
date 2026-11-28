@@ -1,0 +1,611 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[margin=2.45cm]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern,microtype}
+\usepackage{amsmath,amssymb,amsthm,bm,mathtools}
+\usepackage{graphicx,booktabs,array,tabularx,xcolor}
+\newcommand{\makecell}[2][c]{\begin{tabular}{@{}#1@{}}#2\end{tabular}}
+\usepackage{cite}
+\usepackage{hyperref}
+\usepackage{setspace}
+\doublespacing
+\hypersetup{colorlinks=true,linkcolor=black,citecolor=blue!50!black,urlcolor=blue!50!black,
+pdftitle={MESA-SSL: Mechanism-Instrumented Explainable Self-Supervised Learning},
+pdfauthor={Kim-Duc Tran and Kim Phuc Tran},
+pdfkeywords={Self-supervised learning, explainability, mechanism equivariance, concept identification, heteroscedastic fusion, Human-Centered Learning Mechanics}}
+\usepackage{caption}
+\usepackage{float}
+\captionsetup{font=small}
+\newtheorem{theorem}{Theorem}
+\newtheorem{proposition}[theorem]{Proposition}
+\newtheorem{corollary}[theorem]{Corollary}
+\newtheorem{remark}[theorem]{Remark}
+\newtheorem{assumption}[theorem]{Assumption}
+\newcommand{\R}{\mathbb{R}}
+\newcommand{\E}{\mathbb{E}}
+\newcommand{\Prob}{\mathbb{P}}
+\newcommand{\cL}{\mathcal{L}}
+\newcommand{\cR}{\mathcal{R}}
+\newcommand{\cC}{\mathcal{C}}
+\newcommand{\cV}{\mathcal{V}}
+\newcommand{\norm}[1]{\left\lVert#1\right\rVert}
+\newcommand{\inner}[2]{\left\langle#1,#2\right\rangle}
+
+\definecolor{boxblue}{RGB}{240,246,255}
+\definecolor{boxgreen}{RGB}{238,250,242}
+\definecolor{boxyellow}{RGB}{255,250,235}
+\definecolor{bordergray}{RGB}{70,80,95}
+
+\title{\bfseries MESA-SSL: Mechanism-Instrumented Explainable Self-Supervised Learning\\[1.5mm]\large Label-Efficient Concept Inference, Unlabelled Variance Calibration, and Human-Governed Adaptation}
+\author{Kim-Duc Tran\textsuperscript{a} \qquad Kim Phuc Tran\textsuperscript{a,b,*}\\[2mm]
+\small \textsuperscript{a}Univ. Lille, ENSAIT, ULR 2461--GEMTEX, F-59000 Lille, France\\
+\small \textsuperscript{b}International Chair in Data Science \& Explainable AI,\\
+\small International Research Institute for Artificial Intelligence and Digital Transformation,\\
+\small Dong A University, Da Nang, Vietnam\\[1mm]
+\small \textsuperscript{*}Corresponding author: \href{mailto:kim-phuc.tran@ensait.fr}{\texttt{kim-phuc.tran@ensait.fr}}}
+\date{}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}\noindent
+Self-supervised representation learning reduces reliance on manual task annotations, yet learned coordinates need not correspond to physically meaningful quantities or remain dependable when sensor noise varies across channels. Mechanism-equivariant semantic alignment for self-supervised learning (MESA-SSL) addresses this gap through a mechanism-instrumented framework that separates the costs of task labels, concept reference measurements, and calibrated intervention metadata. Controlled view pairs identify an instrumental generalized least-squares concept inverse, while an explicitly regularized nonlinear residual improves fit without giving the downstream classifier an opaque bypass. Pathwise error bounds and finite-step update feasibility statements are established under stated assumptions. When three corrected views are available, a three-cornered-hat estimator identifies channel-specific error variances under conditional independence, enabling label-free inverse-variance fusion with an explicit near-oracle variance bound. A concept-only classifier provides an exact logit-level attribution, and a release screen inspired by Human-Centered Learning Mechanics (HCLM) separates unlabelled shift diagnostics from protected-outcome risk certification. Across ten independent heteroscedastic simulator replicates, variance-weighted fusion achieves macro-F1 $0.902$ with 75 task labels compared with $0.848$ for equal averaging, and lowers concept root mean squared error (RMSE) from $0.267$ to $0.165$. On a separate synthetic benchmark, a two-view zero-concept-anchor configuration reaches macro-F1 $0.924$ with 75 task labels. Five independent splits of three public measured datasets test the narrower feasibility of class-unlabelled masked-concept learning; predictive results are mixed relative to strong linear and reconstruction baselines, and none of those datasets supplies verified physical interventions. A 20-seed assumption stress test further shows estimator failures under correlated view errors or corrupted intervention metadata. Taken together, these findings support mechanism-aware concept estimation under controlled assumptions rather than universal label-free class discovery, human-verified causal explanations, or state-of-the-art real-world accuracy.
+\end{abstract}
+
+\noindent\textbf{Keywords:} self-supervised learning; explainability by design; sparse-label learning; concept bottleneck; mechanism equivariance; heteroscedastic fusion; Human-Centered Learning Mechanics; auditable adaptation.
+
+\section{Introduction}
+A learned representation can support accurate prediction while remaining opaque in the vocabulary used by engineers, physicians, or system operators. In self-supervised learning (SSL), this tension is acute because pretraining objectives are formulated without the eventual downstream label. Masked reconstruction rewards the preservation of raw input information, whereas contrastive and joint-embedding objectives reward agreement between artificial views. Neither criterion determines whether movement along a learned coordinate corresponds to an identifiable physical change in the monitored system. In time-series and multi-sensor monitoring, an augmentation that is benign for one phenomenon can distort another: an offset shift that preserves a diagnostic rhythm can alter a clinically relevant amplitude, and temporal resampling that keeps broad morphology intact can bias an estimated frequency.
+
+To address this disconnect, we develop mechanism-equivariant semantic alignment for self-supervised learning (MESA-SSL), which estimates named concepts from unlabelled measurements using calibrated relationships between observations. Rather than treating every augmentation as invariant, a \emph{mechanism-equivariant} view pair records the expected signed change of each affected concept. Sparse physical reference measurements resolve semantic offsets that view differences alone leave unidentified. Downstream predictions pass exclusively through an explicit concept readout, while a separate adaptation controller evaluates candidate model updates against declared risk and diagnostic constraints.
+
+The separation between representation change and release authority draws directly on Human-Centered Learning Mechanics (HCLM)~\cite{tran2026hclm}, which distinguishes representation functionals, observable predictive actions, and protected-risk feasibility. Within HCLM, entropy reduction does not by itself imply safety or generalization, and a gradient step can become infeasible once task and risk bounds are enforced. Applying this distinction to self-supervised concept learning means that the tracked variable is no longer an arbitrary latent coordinate, but an operational concept whose measurement error and transformation behavior can be audited independently. This constitutes a specific operational extension of HCLM to concept-instrumented SSL rather than a rebranding of constrained optimization.
+
+Methodologically, the framework integrates an intervention-labelled view graph with an instrumental generalized least-squares (GLS) inverse and a bounded nonlinear residual, denoted MIR-SSL. Under full-rank instrument responses, calibrated increments determine concept directions up to reference offsets; when three independent corrected views are observed, a three-cornered-hat estimator identifies channel-specific error variances without task or concept labels. Inverse-variance weighting then accounts for unequal sensor reliability. Because the downstream classifier depends solely on inferred concepts, logit-level explanations are algebraically complete, while HCLM-inspired screening keeps estimation separate from deployment release. We evaluate this estimator, its attribution fidelity, and its failure modes under violated assumptions across controlled simulations and measured public benchmarks.
+
+The remainder of the paper is structured seamlessly into five further sections. Section~2 reviews related work in time-series SSL, concept-bottleneck interpretability, multi-view uncertainty fusion, and safe adaptation, establishing the specific research gap. Section~3 presents the problem formulation, MESA-SSL and MIR-SSL learning objectives, three-view variance calibration, HCLM-governed adaptation, and analytical guarantees. Section~4 reports the empirical evaluation across synthetic ablations, independent multi-seed validations, heteroscedastic fusion, assumption stress tests, and measured public datasets. Section~5 discusses design trade-offs, calibration budgets, and scope boundaries, and Section~6 summarizes the conclusions and future research directions.
+
+\section{Related work and research gap}
+Self-supervised representation learning for temporal and multi-sensor data has progressed across contrastive, generative, and hybrid paradigms~\cite{zhang2024ssl4ts,foumani2024survey}. Contrastive frameworks such as TS2Vec~\cite{yue2022ts2vec} learn hierarchical contextual embeddings across multiple temporal scales, whereas Series2Vec~\cite{foumani2024series2vec} replaces hand-crafted augmentations with temporal and spectral similarity prediction. In physiological and industrial diagnostics, CLOCS~\cite{kiyasseh2021clocs} exploits cross-space, cross-time, and cross-patient structure in cardiac signals, and CoWS~\cite{chen2026cows} aligns waveform and spectrogram views for cross-machine fault diagnosis. Generative and masked architectures—including TimeMAE~\cite{cheng2026timemae}, Cross Reconstruction Transformer~\cite{zhang2024crt}, and large-scale foundation models such as MOMENT~\cite{goswami2024moment}—extract transferable features via masked token or cross-domain reconstruction, with recent extensions addressing limited-label fault diagnosis~\cite{hua2025transformer}, multi-granularity forecasting~\cite{park2025gft}, and anomaly detection through contrastive negative injection in CARLA~\cite{darban2025carla}. Across vision, graph, and multimodal domains, recent *Neurocomputing* contributions have investigated focalized view-invariant contrastive learning (FoCoViL)~\cite{men2023focovil}, augmentation-less contrastive graph clustering (SCGC)~\cite{kulatilleke2025scgc}, dual-granularity cross-modality alignment~\cite{yin2022dualgra}, and adaptive prototypical relation networks (ReNAP)~\cite{li2023renap}, complementing *Pattern Recognition* advances in repeated-scene pretext localization~\cite{altabrawee2024rsl}, multiview predictive coding (MPCCL)~\cite{yin2022mpccl}, and simultaneous clustering with mask prediction~\cite{yin2022scmp}. Regularization methods such as VICReg~\cite{bardes2022vicreg} prevent representation collapse via variance and covariance penalties, while Split Invariant-Equivariant (SIE) learning~\cite{garrido2023sie} retains transformation-sensitive coordinates alongside invariant features. Across these families, however, view relations are treated either as invariant or as abstract group actions, leaving learned coordinates uncalibrated against physical units and unverified when sensor transformations alter operational mechanisms.
+
+A second body of work pursues intrinsic model transparency rather than post-hoc feature attribution. Self-explaining neural networks (SENN)~\cite{alvarez2018senn} formalized explicitness, faithfulness, and stability as architectural criteria. Concept bottleneck models (CBMs)~\cite{koh2020cbm} route predictions through human-named concepts to enable concept-level intervention, though classical CBMs require dense concept supervision. Label-free CBMs~\cite{oikarinen2023lfcbm} mitigate this annotation burden via language-aligned projections, and recent temporal models extend concept bottlenecks to sequential signals: MAGNETS~\cite{forest2026magnets} learns temporal masks and concept aggregations for time-series regression, ProtoSSL~\cite{song2026protossl} extracts unlabeled prototypes prior to downstream alignment, ConceptTime~\cite{abeywickrama2026concepttime} grounds temporal segments in predictive surprise for selective prediction, and KREPES~\cite{zarvandi2026krepes} interprets generic SSL embeddings through influential landmarks. In industrial condition monitoring and fault diagnosis, semi-supervised Gaussian mixture variational autoencoders~\cite{zhao2024gmmvae} and coalitional Bayesian autoencoders~\cite{yong2022coalitional} improve few-shot interpretability under covariate shift, while uncertainty-aware CBMs~\cite{knab2025uacbm} pair concept prototypes with conformal abstention. Yet automated prototype discovery or concept naming does not establish physical identity, and merely placing a linear concept layer atop an SSL backbone cannot resolve global offset ambiguity or separate calibrated mechanism responses from unmodeled nuisance drift.
+
+A third relevant stream concerns multi-view fusion under unequal or degraded channel quality and safe model adaptation. Trusted multi-view classification (TMC)~\cite{han2023tmc} and deep evidential fusion~\cite{huang2025evidential} quantify view-specific uncertainty using Dirichlet distributions and Dempster--Shafer combination rules, while incomplete multi-view clustering combines contrastive and adversarial regularization~\cite{wang2024incomplete}. These evidential approaches generally rely on supervised or class-level belief calibration. By contrast, classical metrology and geophysical error modeling estimate channel-specific error variances directly from three independent measurements without ground-truth labels via the three-cornered-hat identity~\cite{gray1974threecornered} and triple collocation~\cite{stoffelen1998triple}. Separately, split conformal prediction~\cite{angelopoulos2023conformal} provides finite-sample marginal coverage under exchangeability for a fixed predictor, whereas HCLM~\cite{tran2026hclm} formalizes when a candidate parameter update satisfies protected-risk constraints.
+
+Table~\ref{tab:literature_gap} contrasts MESA-SSL and MIR-SSL with closest representative methods across these streams. Existing time-series SSL methods do not calibrate coordinates to physical increments; existing label-free CBMs and interpretable SSL models do not solve an instrumented inverse problem with bounded nonlinear residuals; and existing multi-view uncertainty fusion methods do not perform label-free three-view variance calibration on corrected concept coordinates or couple adaptation to an HCLM release screen. The specific hypothesis tested in this study is that when externally measured intervention increments are trustworthy, they enable an instrumental GLS concept inverse with a regularized residual, label-free three-view variance calibration, and an auditable release gate.
+
+\begin{table}[ht]
+\centering
+\caption{Positioning of MESA-SSL and MIR-SSL relative to closest representative 2022--2026 methods.}
+\label{tab:literature_gap}
+\begingroup\footnotesize\setstretch{1.05}\setlength{\tabcolsep}{3pt}
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{2.9cm}>{\raggedright\arraybackslash}p{2.7cm}>{\raggedright\arraybackslash}p{2.8cm}>{\raggedright\arraybackslash}p{2.8cm}>{\raggedright\arraybackslash}X@{}}
+\toprule
+Method & Concept grounding & View / shift assumption & Multi-view / uncertainty & Adaptation \& release gate \\
+\midrule
+TS2Vec~\cite{yue2022ts2vec}, TimeMAE~\cite{cheng2026timemae}, MOMENT~\cite{goswami2024moment} & Unlabelled latent coordinates & Temporal/masked invariance & None / single-view embedding & Standard fine-tuning; no risk screen \\
+\addlinespace[2pt]
+SIE~\cite{garrido2023sie}, FoCoViL~\cite{men2023focovil} & Split invariant--equivariant latent & Known/aligned view transforms & Contrastive multi-view; no variance ID & None \\
+\addlinespace[2pt]
+LF-CBM~\cite{oikarinen2023lfcbm}, MAGNETS~\cite{forest2026magnets}, ConceptTime~\cite{abeywickrama2026concepttime} & Language or surprise-grounded concepts & Observational / temporal masking & Prototype distance / selective abstention & None \\
+\addlinespace[2pt]
+TMC~\cite{han2023tmc}, Evidential Fusion~\cite{huang2025evidential} & Class-level belief masses & Multi-view consistency & Supervised Dirichlet / Dempster--Shafer & None \\
+\addlinespace[2pt]
+MESA-SSL / MIR-SSL (this study) & Instrumented GLS + bounded residual + sparse anchors & Signed mechanism increments $\Delta_{ij}$ & Label-free 3-view variance ID + conformal sets & HCLM-inspired risk and shift screen \\
+\bottomrule
+\end{tabularx}
+\endgroup
+\end{table}
+
+\section{Materials and methods}
+Consider a multivariate observation $X\in\R^{T\times d}$, where $T=1$ denotes a sensor snapshot and $T>1$ denotes a temporal window. Unlabelled training inputs $\{X_i\}_{i=1}^N$ are available during representation pretraining, while downstream task labels $Y$ are withheld. We posit $K$ operational concepts $c^*(X)\in\R^K$ that possess an independent physical or domain definition, such as a calibrated mechanical clearance, an oscillation amplitude within a specified frequency band, or a validated physiological interval. The existence of these concepts is a modeling assumption whose measurability must be established for each target domain.
+
+Certified relationships among pairs of observations or controlled transformations are encoded as a directed graph $G=(V,E)$ with vertex set $V=\{1,\dots,N\}$ and edge attributes $(i,j,\Delta_{ij},q_{ij})$, where $\Delta_{ij}\in\R^K$ specifies the expected signed concept change from $i$ to $j$ and $q_{ij}\in[0,1]$ is an empirical reliability weight. Standard view invariance corresponds to $\Delta_{ij}=0$, whereas a nonzero edge arises from a controlled setpoint change, calibrated physical perturbation, or validated digital-twin experiment. Ordinary observational similarity between samples does not justify a nonzero edge label. Distinguishing the latent truth from what the learning system observes gives
+\begin{align}
+ c^*(X_j)-c^*(X_i)&=\Delta_{ij}+\zeta_{ij},\label{eq:viewtruth}\\
+ a_i&=c^*(X_i)+\xi_i,\qquad i\in A\subseteq V,\label{eq:anchortruth}
+\end{align}
+where $\zeta_{ij}$ denotes transformation-model error and $\xi_i$ denotes measurement noise in an optional sparse anchor set $A$. Neither error term is assumed to vanish. When anchor measurements $a_i$ are included, they serve as side information on the concepts rather than downstream class labels; accordingly, that training regime represents self-supervision with sparse physical calibration rather than strictly annotation-free learning.
+
+The encoder $\phi_\theta$ maps an input to two disjoint branches,
+\begin{equation}\label{eq:factor}
+ \phi_\theta(X)=(c_\theta(X),n_\theta(X))\in\R^K\times\R^q,
+\end{equation}
+where $c_\theta(X)$ is the decision-visible concept vector and $n_\theta(X)$ captures nuisance variation required for signal reconstruction. A decoder $D_\psi$ receives both factors, while every downstream prediction is restricted to depend solely on $c_\theta(X)$. Rather than forcing all views to collapse to a single point, the equivariance objective penalizes discrepancies between predicted and declared concept increments:
+\begin{equation}\label{eq:equiv}
+ \cL_{\mathrm{eq}}(\theta)=\frac{1}{\sum_{(i,j)\in E}q_{ij}}
+ \sum_{(i,j)\in E}q_{ij}\norm{c_\theta(X_j)-c_\theta(X_i)-\Delta_{ij}}_2^2.
+\end{equation}
+When $\Delta_{ij}=0$, Eq.~\eqref{eq:equiv} reduces to consistency regularization; when a physical mechanism varies, it enforces signed equivariance. Edge labels must originate from external calibration rather than the model's own predictions, and uncertain edges can be down-weighted via $q_{ij}$ or excluded. To preserve input structure, Eq.~\eqref{eq:equiv} is combined with a masked or full reconstruction loss over a binary mask $M\in\{0,1\}^{T\times d}$ with $\norm{M}_1>0$,
+\begin{equation}\label{eq:recon}
+ \cL_{\mathrm{rec}}=\E\!\left[\frac{\norm{M\odot(D_\psi(c_\theta(X),n_\theta(X))-X)}_F^2}{\norm{M}_1}\right].
+\end{equation}
+In the synthetic snapshot experiments ($T=1$), $M$ selects all entries and Eq.~\eqref{eq:recon} reduces to standard autoencoder reconstruction; in the masked-concept transfer experiments, unmasked context predicts held-out entries. When sparse anchors $A$ are observed with reliability weights $u_i$, an anchor loss calibrates concept offsets:
+\begin{equation}\label{eq:anchors}
+ \cL_{\mathrm{anc}}(\theta)=\frac{1}{\sum_{i\in A}u_i}\sum_{i\in A}u_i\norm{c_\theta(X_i)-a_i}_2^2.
+\end{equation}
+Setting $u_i=0$ yields the anchor-free variant, whose global concept origins remain unidentifiable from view differences alone. An optional covariance penalty $\cL_{\mathrm{dec}}=\norm{\widehat{\mathrm{Cov}}(c_\theta(X),n_\theta(X))}_F^2$ may discourage linear correlation between branches, though it does not guarantee statistical independence. The complete pretraining objective is
+\begin{equation}\label{eq:joint}
+ \cL_{\mathrm{SSL}}=\cL_{\mathrm{rec}}+\lambda_{\mathrm{eq}}\cL_{\mathrm{eq}}
+ +\lambda_{\mathrm{anc}}\cL_{\mathrm{anc}}+\lambda_{\mathrm{dec}}\cL_{\mathrm{dec}},
+\end{equation}
+with coefficients chosen without consulting final test outcomes. View quality is at least as consequential as hyperparameter tuning: a confident but physically false edge introduces systematic semantic bias. Figure~\ref{fig:architecture} summarizes the MESA-SSL architecture.
+
+\begin{figure}[t]
+\centering
+\setlength{\unitlength}{1mm}
+\setlength{\fboxsep}{2mm}
+\begin{picture}(148,54)
+  % Row 1: box height = 13mm + 4mm = 17mm (y=33..50, center=41.5); width = 26mm + 4mm = 30mm
+  \put(2,33){\fcolorbox{bordergray}{boxblue}{\parbox[b][13mm][c]{26mm}{\centering\footnotesize Unlabelled data\\and view pairs}}}
+  \put(40,33){\fcolorbox{bordergray}{boxblue}{\parbox[b][13mm][c]{26mm}{\centering\footnotesize Shared encoder\\$\phi_\theta$}}}
+  \put(78,33){\fcolorbox{bordergray}{boxgreen}{\parbox[b][13mm][c]{26mm}{\centering\footnotesize Mechanism concepts\\$c_\theta$}}}
+  \put(116,33){\fcolorbox{bordergray}{boxgreen}{\parbox[b][13mm][c]{26mm}{\centering\footnotesize Concept-only\\class scores}}}
+  % Row 2: y=4..21, center=12.5
+  \put(40,4){\fcolorbox{bordergray}{boxblue}{\parbox[b][13mm][c]{26mm}{\centering\footnotesize Nuisance factor\\and decoder}}}
+  \put(78,4){\fcolorbox{bordergray}{boxyellow}{\parbox[b][13mm][c]{26mm}{\centering\footnotesize Optional concept\\reference anchors}}}
+  \put(116,4){\fcolorbox{bordergray}{boxyellow}{\parbox[b][13mm][c]{26mm}{\centering\footnotesize HCLM audit\\and release rule}}}
+  % Horizontal arrows at y=41.5
+  \linethickness{0.6pt}
+  \put(32,41.5){\vector(1,0){8}}
+  \put(70,41.5){\vector(1,0){8}}
+  \put(108,41.5){\vector(1,0){8}}
+  % Vertical arrows between y=33 and y=21 (length 12)
+  \put(55,33){\vector(0,-1){12}}
+  \put(131,33){\vector(0,-1){12}}
+  % Dashed optional arrow from anchors (y=21) to concepts (y=33)
+  \multiput(93,21)(0,2.4){4}{\line(0,1){1.3}}
+  \put(93,30.6){\vector(0,1){2.4}}
+\end{picture}
+\caption{Mechanism-equivariant learning architecture. The downstream classifier receives only the concept vector $c_\theta$, while the nuisance branch supports input reconstruction. Optional concept references (dashed arrow) calibrate semantic offsets, and adaptation or release decisions pass through an independent HCLM audit.}\label{fig:architecture}
+\end{figure}
+
+Once representation pretraining finishes, a small labelled sample fits a linear task readout for classes $y\in\{1,\dots,J\}$:
+\begin{equation}\label{eq:score}
+ s_y(X)=b_y+\sum_{k=1}^K w_{yk}c_{\theta,k}(X),\qquad
+ p_y(X)=\frac{\exp s_y(X)}{\sum_{j=1}^J\exp s_j(X)}.
+\end{equation}
+Relative to a documented reference concept vector $c^0$, the exact logit attribution for concept $k$ is
+\begin{equation}\label{eq:explain}
+ e_{yk}(X;c^0)=w_{yk}\bigl[c_{\theta,k}(X)-c_k^0\bigr].
+\end{equation}
+Excluding $n_\theta$ from Eq.~\eqref{eq:score} preserves exact algebraic completeness over the named concepts, though it introduces an intentional expressiveness trade-off relative to unconstrained black-box classifiers. Moreover, Eq.~\eqref{eq:explain} describes model computation rather than physical causality; claiming that physically altering a sensor variable would shift the real-world outcome requires separate causal validation of the input-to-concept mapping, reference choice, and physical mechanism link.
+
+Following HCLM~\cite{tran2026hclm}, candidate post-deployment adaptation is separated from release authorization. Let $\vartheta$ collect trainable parameters during an adaptation stage, $\cL_{\mathrm{SSL}}(\vartheta)$ denote the adaptation objective, and $\cR_j(\vartheta)$ ($j=1,\dots,m$) denote declared protected risks such as downstream log loss on a labelled audit set, independently measured concept error, or view-consistency failure rate. Concept drift and clinical or operational error are not interchangeable risks. Given a positive-definite metric $M$, reference descent velocity $v_0=-M^{-1}\nabla\cL_{\mathrm{SSL}}$, and step budget $B$, the constrained update solves
+\begin{align}
+ v^*\in\arg\min_v\;&\tfrac12\norm{v-v_0}_M^2
+       +\lambda_H\bigl(\nabla H_\nu(\vartheta)^\top v+r_H\bigr)^2,\label{eq:controller}\\[-1mm]
+ \text{subject to }\;&\norm{v}_M\le B,\qquad
+ \cR_j(\vartheta)+\eta\nabla\cR_j(\vartheta)^\top v
+ +\tfrac{L_j}{2}\eta^2\norm{v}_M^2\le\tau_j,\quad j=1,\dots,m,\nonumber
+\end{align}
+where $H_\nu=\frac12\log\det(I+\widehat\Sigma/\nu)$ is an optional noise-calibrated log-volume functional of a declared subspace, $r_H$ is a target entropy-rate change, $L_j$ is a smoothness bound, and $\eta$ is the step size. Setting $\lambda_H=0$ disables volume compression when compression could erase decision-relevant distinctions. If Eq.~\eqref{eq:controller} is infeasible, the controller returns ``no admissible update'' rather than relaxing risk bounds; if feasible, the candidate still undergoes fresh-data auditing before release. For single-label classification, a held-out labelled calibration set $(X_i,Y_i)_{i=1}^{n_{\mathrm{cal}}}$ with nonconformity score $A(X,y)=1-p_y(X)$ yields the split-conformal prediction set~\cite{angelopoulos2023conformal}
+\begin{equation}\label{eq:conformal}
+ \cC_\alpha(X)=\{y:1-p_y(X)\le\widehat q\},
+\end{equation}
+where $\widehat q$ is the $\lceil(n_{\mathrm{cal}}+1)(1-\alpha)\rceil$th smallest calibration score (or $+\infty$ if the index exceeds $n_{\mathrm{cal}}$). Automated decisions are permitted only when $\cC_\alpha(X)$ is a singleton, concept and shift audits pass, and human authority authorizes automation; empty or multi-class sets trigger review. Marginal set coverage does not bound error conditional on singleton acceptance, which must be audited separately.
+
+The complete operational workflow separates representation estimation from release governance through seven steps:
+\begin{enumerate}
+\item Specify the $K$ concepts, independent measurement procedures, admissible transformations, edge weights, and uncertainty assumptions before examining task outcomes.
+\item Construct graph $G$ from unlabelled observations and controlled or validated views; collect sparse anchors only where physical references are available.
+\item Optimize Eq.~\eqref{eq:joint} and evaluate concept and equivariance errors on held-out pairs rather than solely on the training graph.
+\item Fit the downstream readout in Eq.~\eqref{eq:score} on a separate limited labelled sample while retaining a distinct calibration set.
+\item For post-deployment adaptation, compute Eq.~\eqref{eq:controller} and freeze the candidate if protected constraints are infeasible.
+\item Audit the fixed candidate on independent data using the documented release rule, retaining the prior approved model upon failure.
+\item At inference time, expose predicted concepts, residual magnitudes, uncertainty sets, and the accept-or-defer decision, logging expert corrections for a separately audited version.
+\end{enumerate}
+
+To strengthen concept identification without dense anchors, the mechanism-instrumented residual variant (MIR-SSL) pairs an intervention-calibrated linear inverse with a regularized nonlinear residual. Four information streams are kept distinct: raw unlabelled sensor observations, external calibrated intervention metadata $\Delta$, optional sparse physical concept measurements $a_i$, and downstream task labels $y_i$ reserved for probing and evaluation. Consequently, anchor-free MIR-SSL uses zero manually annotated concept or task labels during pretraining, but requires $2{,}800$ source pairs with known intervention directions and magnitudes plus a declared reference mean $m_c$.
+
+Consider a sensor snapshot $x\in\R^d$ (or local window summary) under a local linear structural approximation
+\begin{equation}\label{eq:linearphys}
+ x=\mu_x+A^\top(c-m_c)+\epsilon,\quad A\in\R^{K\times d},\quad
+ \E[\epsilon\mid c]=0,\quad \mathrm{Cov}(\epsilon)=\Sigma\succ0,
+\end{equation}
+where $m_c=\E[c]$ is assumed known for label-free absolute calibration (e.g., $m_c=0$ in the synthetic specification). Given source pairs $(x_i,x_i^+,\Delta_i)$ generated by known mechanism interventions with independent disturbances, source-only ordinary least squares and residual covariance estimation yield
+\begin{align}\label{eq:wlsfit}
+ \widehat A &=\arg\min_B\sum_i\norm{(x_i^+-x_i)-\Delta_i^\top B}^2,&
+ \widehat\Sigma_\Delta&=\widehat{\mathrm{Cov}}\big[(x_i^+-x_i)-\Delta_i^\top\widehat A\big],
+\end{align}
+stabilized by a $10^{-4}I$ ridge. Under equal independent view noise, $\widehat\Sigma_\Delta$ estimates $2\Sigma$ and the factor of two cancels in the GLS inverse~\cite{aitken1936gls},
+\begin{equation}\label{eq:wls}
+ W=\widehat\Sigma_\Delta^{-1}\widehat A^\top
+ (\widehat A\widehat\Sigma_\Delta^{-1}\widehat A^\top)^{-1},\qquad
+ \widehat c_{\mathrm{GLS}}(x)=W^\top(x-\overline{x}_{\rm source})+m_c.
+\end{equation}
+When $\widehat A$ lacks full row rank, the inverse is undefined and additional interventions or subspace reporting are required. Unlike post-hoc saliency maps, the linear sensor weights $W$ form part of the predictive concept computation itself. To capture identifiable nonlinearities without creating an opaque bypass, MIR-SSL adds a bounded residual network $r_\theta(x)$:
+\begin{equation}\label{eq:mir}
+ \widehat c_{\mathrm{MIR}}(x)=\widehat c_{\mathrm{GLS}}(x)+r_\theta(x),\qquad
+ \cL_{\mathrm{MIR}}=\lambda_\Delta\E\norm{\widehat c_{\mathrm{MIR}}(x^+)
+ -\widehat c_{\mathrm{MIR}}(x)-\Delta}^2+\lambda_a\cL_{\rm anc}+\lambda_r\E\norm{r_\theta(x)}^2,
+\end{equation}
+with the residual-energy penalty applied to both views and output offsets centered to $m_c$ when anchors are absent. The implementation uses a $48$-unit two-hidden-layer MLP trained for $60$ epochs with $\lambda_\Delta=2.5$, $\lambda_a=3$ (when anchors exist), and $\lambda_r=1$, selected on development seeds rather than held-out evaluation seeds. Each inferred coordinate decomposes explicitly into linear sensor weights and a bounded residual,
+\begin{equation}\label{eq:decomposition}
+ \widehat c_k(x)=m_{c,k}+\sum_{j=1}^{d}W_{jk}(x_j-\bar x_j)+r_{\theta,k}(x),
+\end{equation}
+allowing practitioners to monitor residual energy alongside concept attributions, since a large residual would undermine the transparency of the first-order inverse. When two independent readings $(x,x^+)$ with known intervening increment $\Delta$ are available at inference, they fuse directly via
+\begin{equation}\label{eq:fusion}
+ \widehat c^{(2)}(x,x^+;\Delta)=\tfrac12\big[\widehat c(x)+\widehat c(x^+)-\Delta\big],
+\end{equation}
+using the same formula in source training and testing to avoid train--test mismatch, while retaining single-view inference when an intervention trace is absent.
+
+For restricted unlabelled target adaptation under nuisance shift, source intervention residuals identify a dominant nuisance eigenvector $v$, and $600$ target observations estimate a sensor offset $\widehat a v$ proposing $x^{\mathrm{new}}=x-\widehat a v$. An independent $400$-observation unlabelled audit checks that the projected shift exceeds $5$ sensor units on both partitions, the unexplained mean-shift ratio remains below $0.25$, relative amplitude disagreement is at most $0.25$, and the source eigengap exceeds $2$. Unsupported proposals are rejected in favor of the frozen model, and target outcome labels are used only on an untouched $700$-observation evaluation split. This structural screen verifies admissibility under a nuisance-only assumption and does not certify protected task risk. Figure~\ref{fig:mesa2} illustrates the complete MIR-SSL inference and release pipeline.
+
+\begin{figure}[t]
+\centering
+\setlength{\unitlength}{1mm}
+\setlength{\fboxsep}{2mm}
+\begin{picture}(148,54)
+  % Row 1 (left to right): y=33..50, center=41.5
+  \put(2,33){\fcolorbox{bordergray}{boxblue}{\parbox[b][13mm][c]{26mm}{\centering\footnotesize Unlabelled views\\and recorded $\Delta$}}}
+  \put(40,33){\fcolorbox{bordergray}{boxblue}{\parbox[b][13mm][c]{26mm}{\centering\footnotesize Instrumented GLS\\concept inverse}}}
+  \put(78,33){\fcolorbox{bordergray}{boxgreen}{\parbox[b][13mm][c]{26mm}{\centering\footnotesize Corrected concept\\estimates}}}
+  \put(116,33){\fcolorbox{bordergray}{boxblue}{\parbox[b][13mm][c]{26mm}{\centering\footnotesize Three-view noise\\variance estimates}}}
+  % Row 2 (right to left): y=4..21, center=12.5
+  \put(116,4){\fcolorbox{bordergray}{boxgreen}{\parbox[b][13mm][c]{26mm}{\centering\footnotesize Reliability-weighted\\concept fusion}}}
+  \put(78,4){\fcolorbox{bordergray}{boxgreen}{\parbox[b][13mm][c]{26mm}{\centering\footnotesize Known task rule\\or few-label probe}}}
+  \put(40,4){\fcolorbox{bordergray}{boxyellow}{\parbox[b][13mm][c]{26mm}{\centering\footnotesize Independent audit\\and HCLM screen}}}
+  \put(2,4){\fcolorbox{bordergray}{boxyellow}{\parbox[b][13mm][c]{26mm}{\centering\footnotesize Release, defer,\\or retain prior model}}}
+  % Arrows
+  \linethickness{0.6pt}
+  \put(32,41.5){\vector(1,0){8}}
+  \put(70,41.5){\vector(1,0){8}}
+  \put(108,41.5){\vector(1,0){8}}
+  \put(131,33){\vector(0,-1){12}}
+  \put(116,12.5){\vector(-1,0){8}}
+  \put(78,12.5){\vector(-1,0){8}}
+  \put(40,12.5){\vector(-1,0){8}}
+\end{picture}
+\caption{Instrumented inference and controlled adaptation pipeline. Source view relations identify the GLS inverse and channel noise variances, while reliability-weighted concept predictions pass through an independent audit screen before model release.}\label{fig:mesa2}
+\end{figure}
+
+When $m\ge 3$ corrected concept measurements $z_i=c+\epsilon_i$ of the same latent state satisfy $\E[\epsilon_i\mid c]=0$ with conditionally independent errors across views, pairwise difference variances $d_{ij,k}=\mathrm{Var}(z_{ik}-z_{jk})=\sigma_{ik}^2+\sigma_{jk}^2$ identify channel-specific error variances $\sigma_{ik}^2=\mathrm{Var}(\epsilon_{ik})$ via the three-cornered-hat identity~\cite{gray1974threecornered,stoffelen1998triple}:
+\begin{equation}\label{eq:trivar}
+\sigma_{1k}^2=\tfrac12(d_{12,k}+d_{13,k}-d_{23,k}),\quad
+\sigma_{2k}^2=\tfrac12(d_{12,k}+d_{23,k}-d_{13,k}),\quad
+\sigma_{3k}^2=\tfrac12(d_{13,k}+d_{23,k}-d_{12,k}).
+\end{equation}
+Concept means cancel in Eq.~\eqref{eq:trivar}, so neither concept anchors nor task labels are required to estimate channel variances and compute inverse-variance fusion weights. Finite-sample estimates that turn nonpositive are logged and stabilized via a predeclared positive floor and $15\%$ pooled-variance shrinkage, which alters the exact unbiasedness interpretation if systematic bias persists.
+
+We now establish the analytical properties of MESA-SSL, MIR-SSL, and three-view fusion under their stated assumptions. Let $r_{uv}=c_\theta(X_v)-c_\theta(X_u)-\Delta_{uv}$ denote the edge residual along an oriented path $\pi=(i_0,i_1,\dots,i_\ell)$ in $G$ starting at an anchored vertex $i_0=a\in A$ and ending at $i_\ell=i$, where reversing an edge negates $\Delta_{uv}$.
+
+\begin{theorem}[Pathwise concept error bound]\label{thm:path}
+Suppose Eqs.~\eqref{eq:viewtruth} and~\eqref{eq:anchortruth} hold on every edge and anchored vertex of a chosen path $\pi$ of length $\ell$ from $a\in A$ to $i$. Then
+\begin{align}\label{eq:bound}
+ \norm{c_\theta(X_i)-c^*(X_i)}_2
+ &\le\norm{c_\theta(X_a)-a_a}_2+\norm{\xi_a}_2
+ +\sqrt{\ell}\left(\sum_{e\in\pi}\norm{r_e}_2^2\right)^{1/2}
+ +\sqrt{\ell}\left(\sum_{e\in\pi}\norm{\zeta_e}_2^2\right)^{1/2}.
+\end{align}
+When edge relationships are exact, the final term vanishes. The bound applies to vertices in the observed connected component and does not extend to unrelated future inputs.
+\end{theorem}
+\begin{proof}
+Let $d_i=c_\theta(X_i)-c^*(X_i)$. On each oriented edge $e=(u,v)$, subtracting Eq.~\eqref{eq:viewtruth} from the learned increment yields $d_v-d_u=r_e-\zeta_e$. Telescoping along $\pi$ gives $d_i=d_a+\sum_{e\in\pi}(r_e-\zeta_e)$, where $d_a=c_\theta(X_a)-a_a+\xi_a$. Applying the triangle inequality across the anchor term, the residual sum, and the model-error sum, followed by Cauchy--Schwarz $\norm{\sum_{e\in\pi}u_e}_2\le\sqrt{\ell}(\sum_{e\in\pi}\norm{u_e}_2^2)^{1/2}$ to each sum, yields Eq.~\eqref{eq:bound}.
+\end{proof}
+
+\begin{corollary}[Unidentified offsets without anchors]\label{cor:offset}
+If $A=\varnothing$, then for any constant $b\in\R^K$, the shifted encoder $\widetilde c(X_i)=c_\theta(X_i)+b$ produces identical edge residuals $r_e$ to $c_\theta$. Thus, equivariance alone cannot identify concept origins on a connected view graph.
+\end{corollary}
+\begin{proof}
+For every edge $(u,v)$, the constant $b$ cancels in $\widetilde c(X_v)-\widetilde c(X_u)$.
+\end{proof}
+
+If the declared $\Delta_{ij}$ vectors fail to span $\R^K$, additional ambiguities persist along unperturbed directions. Moreover, Theorem~\ref{thm:path} links concept error to anchor placement and edge quality, framing anchor selection as a budget-constrained graph-coverage problem rather than a function of encoder capacity alone.
+
+\begin{proposition}[Exact model-level completeness]\label{prop:complete}
+For the additive class score in Eq.~\eqref{eq:score}, the attribution in Eq.~\eqref{eq:explain} satisfies $s_y(X)-s_y(c^0)=\sum_{k=1}^K e_{yk}(X;c^0)$, where $s_y(c^0)=b_y+\sum_{k=1}^K w_{yk}c_k^0$, with zero direct contribution from $n_\theta$.
+\end{proposition}
+\begin{proof}
+Subtracting $s_y(c^0)$ from Eq.~\eqref{eq:score} cancels $b_y$ and groups the $K$ concept terms; $n_\theta$ is absent from Eq.~\eqref{eq:score}.
+\end{proof}
+
+\begin{remark}[Algebraic fidelity is not causal validity]
+Proposition~\ref{prop:complete} is an algebraic identity within the classifier. It does not imply that $c_{\theta,k}(X)$ equals $c^*_k(X)$, that concepts can be intervened on independently in the physical system, or that logit differences predict physical intervention outcomes.
+\end{remark}
+
+\begin{proposition}[One-step preservation of declared thresholds]\label{prop:risk}
+Fix a protected risk $\cR_j$ and candidate velocity $v$. If $\nabla\cR_j$ is $L_j$-Lipschitz in metric $M$ along $\{\vartheta+t\eta v:0\le t\le1\}$ and
+\begin{equation}\label{eq:stepcheck}
+ \cR_j(\vartheta)+\eta\nabla\cR_j(\vartheta)^\top v+\frac{L_j\eta^2}{2}\norm{v}_M^2\le\tau_j,
+\end{equation}
+then $\cR_j(\vartheta+\eta v)\le\tau_j$. Holding for all $j=1,\dots,m$ preserves every declared threshold over the finite step.
+\end{proposition}
+\begin{proof}
+The $L_j$-smoothness descent lemma in metric $M$ bounds $\cR_j(\vartheta+\eta v)$ by the left-hand side of Eq.~\eqref{eq:stepcheck}.
+\end{proof}
+
+Proposition~\ref{prop:risk} is a deterministic local statement assuming exact gradients and curvature bounds; when gradients are estimated or risks are population expectations, robust margins and fresh statistical audits are needed. For a fixed candidate evaluated on a fresh i.i.d.\ audit sample of size $n_j$ with bounded loss $0\le \ell_j\le1$, Hoeffding's inequality and a union bound give, with probability at least $1-\delta$ simultaneously for $j=1,\dots,m$,
+\begin{equation}\label{eq:audit}
+ \cR_j\le \widehat\cR_j+\sqrt{\frac{\log(m/\delta)}{2n_j}}.
+\end{equation}
+Repeatedly consulting the same holdout violates independence unless multiplicity control is enforced, and Eq.~\eqref{eq:audit} does not certify populations absent from the audit distribution. Likewise, for exchangeable calibration and test points, split conformal prediction satisfies marginal coverage $\Prob\{Y_{\mathrm{test}}\in\cC_\alpha(X_{\mathrm{test}})\}\ge1-\alpha$~\cite{angelopoulos2023conformal}, which does not bound error conditional on singleton acceptance or under distribution shift.
+
+\begin{proposition}[Minimum-variance linear concept inverse]\label{prop:wls}
+Under Eq.~\eqref{eq:linearphys} with known full-row-rank $A$, $\Sigma\succ0$, fixed $m_c$, and concept-independent zero-mean noise, among all linear estimators $V^\top(x-\mu_x)+m_c$ satisfying $AV=I_K$, $V=W$ in Eq.~\eqref{eq:wls} achieves minimum error covariance in the positive-semidefinite order.
+\end{proposition}
+\begin{proof}
+Full row rank ensures invertibility of $A\Sigma^{-1}A^\top$ and $AW=I_K$. Any competing $V=W+E$ obeys $AE=0$, so $W^\top\Sigma E=(A\Sigma^{-1}A^\top)^{-1}AE=0$ and $\mathrm{Cov}(V^\top(x-\mu_x))-\mathrm{Cov}(W^\top(x-\mu_x))=E^\top\Sigma E\succeq0$.
+\end{proof}
+
+\begin{proposition}[Noise reduction from paired interventions]\label{prop:fusion}
+Let $\widehat c(x)=c+e_0$ and $\widehat c(x^+)=c+\Delta+e_1$ with conditionally independent zero-mean errors of common covariance $\Omega$. Then Eq.~\eqref{eq:fusion} is unbiased with covariance $\Omega/2$.
+\end{proposition}
+\begin{proof}
+The fused error $(e_0+e_1)/2$ has conditional mean zero and covariance $(\Omega+\Omega)/4=\Omega/2$ by independence.
+\end{proof}
+
+Neither Proposition~\ref{prop:wls} nor Proposition~\ref{prop:fusion} guarantees universal macro-F1 gains: finite-sample estimation error in $\widehat A$ and $\widehat\Sigma$, nonlinearities, correlated errors, or corrupted $\Delta$ can reverse the effect, motivating direct comparison against anchor-only MESA-SSL with 2-view inference.
+
+\begin{proposition}[Unlabelled variance-adaptive concept fusion]\label{prop:variance}
+Suppose $m\ge3$ corrected view estimates $z_{ik}=c_k+\epsilon_{ik}$ have unbiased, conditionally independent errors with finite variances $\sigma_{ik}^2>0$. Then $\widetilde c_k=\sum_{i=1}^m w_{ik}z_{ik}$ minimizes conditional variance at $w_{ik}^*=\sigma_{ik}^{-2}/\sum_j\sigma_{jk}^{-2}$. If source-only variance estimates satisfy $(1-\rho)\sigma_{ik}^2\le\widehat\sigma_{ik}^2\le(1+\rho)\sigma_{ik}^2$ for all $i$ and some $0\le\rho<1$, the resulting normalized inverse-variance estimator $\widehat c_k$ obeys
+\begin{equation}\label{eq:oraclebound}
+ \mathrm{Var}(\widehat c_k-c_k\mid c)\le \frac{1+\rho}{1-\rho}\mathrm{Var}(\widetilde c_k^*-c_k\mid c).
+\end{equation}
+\end{proposition}
+\begin{proof}
+Under $\sum_i w_{ik}=1$ and conditional independence, the conditional variance is $Q_\sigma(w)=\sum_i w_{ik}^2\sigma_{ik}^2$, minimized by $w_{ik}^*$ via Lagrange multipliers. Let $Q_{\widehat\sigma}(w)=\sum_i w_{ik}^2\widehat\sigma_{ik}^2$. For any admissible weights $w$, $(1-\rho)Q_\sigma(w)\le Q_{\widehat\sigma}(w)\le(1+\rho)Q_\sigma(w)$. Since $\widehat w$ minimizes $Q_{\widehat\sigma}$, $Q_\sigma(\widehat w)\le (1-\rho)^{-1}Q_{\widehat\sigma}(\widehat w)\le (1-\rho)^{-1}Q_{\widehat\sigma}(w^*)\le \frac{1+\rho}{1-\rho}Q_\sigma(w^*)$.
+\end{proof}
+Proposition~\ref{prop:variance} bounds variance conditional on $c$ and does not remove systematic bias from miscalibrated inverses or correlated view errors; moreover, the model does not estimate $\rho$ from ground-truth concepts.
+
+\section{Results}
+All tabulated scores were computed using the accompanying implementations rather than copied from external papers. Table~\ref{tab:provenance} summarizes the compared baselines, local adaptations, and proposed variants. Throughout this section, F1 denotes macro-averaged F1, ID denotes in-distribution, RMSE denotes root mean squared error, and SD denotes sample standard deviation. The subscript in $F1_n$ specifies the number of downstream task labels, whereas $F1_0$ uses the predeclared mechanism rule $y=\arg\max_k c_k$. The labels ``1-view'' and ``2-view'' denote inference inputs rather than separate training algorithms.
+
+\begin{table}[ht]
+\centering
+\caption{Method names, literature sources, and implemented comparison roles. Citations identify underlying algorithm families rather than exact reproductions of external training pipelines.}
+\label{tab:provenance}
+\begingroup\small\setstretch{1.05}\setlength{\tabcolsep}{4pt}
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{3.0cm}>{\raggedright\arraybackslash}p{4.1cm}>{\raggedright\arraybackslash}X@{}}
+\toprule
+Label & Method and source & Implementation in this study \\
+\midrule
+Raw + LR & Logistic regression; Cox~\cite{cox1958logistic}, McFadden~\cite{mcfadden1974logit} & Standardized raw features with a frozen-feature linear readout. \\
+\addlinespace[2pt]
+Raw + RBF-SVM & Support vector machine; Cortes and Vapnik~\cite{cortes1995svm} & Gaussian radial-basis-function kernel on raw features; no learned encoder. \\
+\addlinespace[2pt]
+PCA + LR & Principal component analysis; Pearson~\cite{pearson1901pca} & Source-fitted PCA with output dimension matched to the concept space. \\
+\addlinespace[2pt]
+AE & Reconstruction autoencoder; Hinton and Salakhutdinov~\cite{hinton2006ae} & Reconstruction-only control using the shared encoder--decoder without concept losses. \\
+\addlinespace[2pt]
+DAE + LR & Denoising autoencoder; Vincent et al.~\cite{vincent2008dae} & Local reconstruction model with masked and noisy inputs and dimension-matched encoder. \\
+\addlinespace[2pt]
+VICReg-style + LR & Variance-invariance-covariance regularization; Bardes et al.~\cite{bardes2022vicreg} & Local objective adaptation on the shared small encoder; not the original pipeline. \\
+\addlinespace[2pt]
+Aggregates + LR & Direct measured-feature aggregation; this study & Deterministic morphology, pixel-tile, or chemical-feature controls without a learned encoder. \\
+\addlinespace[2pt]
+Instrumented GLS & Generalized least squares; Aitken~\cite{aitken1936gls} & Intervention-fitted inverse, Eq.~\eqref{eq:wls}, with nonlinear residual disabled. \\
+\addlinespace[2pt]
+MESA-SSL & Proposed framework; this study & Anchor-only, equivariance-only, and full objectives in Eq.~\eqref{eq:joint}; masked transfer on UCI data. \\
+\addlinespace[2pt]
+MIR-SSL & Proposed residual variant; this study & Instrumented GLS plus regularized nonlinear residual in Eq.~\eqref{eq:mir}; anchors optional. \\
+\bottomrule
+\end{tabularx}
+\endgroup
+\end{table}
+
+We first evaluate representation learning and nuisance-shift robustness in a controlled eight-sensor synthetic environment ($T=1$). For each simulation seed, three correlated latent mechanisms $c^*=(c_1^*,c_2^*,c_3^*)$ drive eight sensor channels through linear and mildly nonlinear mixtures with an unobserved nuisance $u\sim N(0,1)$ and independent sensor noise $\epsilon_j\sim N(0,0.16^2)$, for example $X_1=0.9c_1^*+0.3c_2^*+0.1c_3^*+0.2u+\epsilon_1$ and $X_4=1.4c_1^*-0.35c_2^*+0.15c_3^*+0.2c_1^*c_2^*+0.16u+\epsilon_4$. Paired views perturb one latent mechanism by $\delta\sim U(-0.85,0.85)$ while independently redrawing nuisance and noise. The downstream three-class label $Y=\arg\max_k c_k^*$ is withheld during pretraining, and the shifted test split moves the nuisance mean from $0$ to $3$ while holding the concept-to-label relationship fixed. Each seed uses $2{,}800$ pretraining samples, $1{,}700$ test samples, a $48$-unit two-hidden-layer MLP encoder with three concept coordinates and five nuisance coordinates trained for $60$ epochs via AdamW, a frozen LR probe fit on $75$ labelled instances, and $500$ independent calibration points for split conformal prediction ($\alpha=0.10$). In the anchored variants, roughly $12\%$ of pretraining samples carry noisy concept references ($\text{SD}=0.14$). The optional decorrelation penalty, entropy controller, and release gate are disabled in this ablation so differences isolate the representation objective.
+
+\begin{table}[ht]
+\centering
+\caption{Synthetic representation ablation over five development seeds ($0$--$4$, mean $\pm$ SD) with $75$ downstream task labels. Shift increases the nuisance mean by $3$. Concept RMSE is evaluated against known latent coordinates without post-hoc alignment.}
+\label{tab:result}
+\begingroup\footnotesize\setstretch{1.0}\setlength{\tabcolsep}{3pt}
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{4.1cm}*{5}{>{\centering\arraybackslash}X}@{}}
+\toprule
+Method and source & \makecell{ID F1\,$\uparrow$} & \makecell{Shift F1\,$\uparrow$} & \makecell{Concept\\RMSE\,$\downarrow$} & \makecell{$\Delta$-RMSE\\$\downarrow$} & \makecell{Coverage\\$\uparrow$} \\
+\midrule
+AE (reconstruction)~\cite{hinton2006ae} & $0.763\pm0.085$ & $0.595\pm0.156$ & --- & $0.574\pm0.078$ & $0.902\pm0.013$ \\
+\addlinespace[3pt]
+MESA-SSL (anchor-only) & $0.907\pm0.018$ & $0.890\pm0.039$ & $0.128\pm0.002$ & $0.164\pm0.002$ & $0.901\pm0.020$ \\
+\addlinespace[3pt]
+MESA-SSL (equivariance-only) & $\mathbf{0.910\pm0.024}$ & $0.896\pm0.034$ & $0.284\pm0.026$ & $\mathbf{0.135\pm0.002}$ & $0.902\pm0.019$ \\
+\addlinespace[3pt]
+MESA-SSL (full) & $0.909\pm0.020$ & $\mathbf{0.899\pm0.035}$ & $\mathbf{0.124\pm0.002}$ & $0.153\pm0.001$ & $0.903\pm0.019$ \\
+\bottomrule
+\end{tabularx}
+\par\vspace{3pt}\noindent\begin{minipage}{\linewidth}\footnotesize
+MESA-SSL rows are ablations of Eq.~\eqref{eq:joint}; AE is a local reconstruction control. All rows use the same LR readout~\cite{cox1958logistic,mcfadden1974logit}. Coverage is split-conformal marginal coverage~\cite{angelopoulos2023conformal}. Missing concept RMSE for AE reflects uncalibrated coordinates.
+\end{minipage}\endgroup
+\end{table}
+
+Table~\ref{tab:result} shows a substantial gap between the reconstruction-only AE ($0.763$ ID F1, $0.595$ Shift F1) and all three mechanism-informed MESA-SSL variants ($0.907$--$0.910$ ID F1, $0.890$--$0.899$ Shift F1). Full MESA-SSL achieves the lowest concept RMSE ($0.124$) and highest mean Shift F1 ($0.899$), while equivariance-only achieves the lowest $\Delta$-RMSE ($0.135$) at the expense of larger concept offset error ($0.284$), consistent with Corollary~\ref{cor:offset}. Five-seed standard deviations overlap across the three mechanism-informed ablations, so F1 differences among them are not statistically decisive. Conformal marginal coverage remains near the nominal $0.90$ in the unshifted split ($0.903\pm0.019$ for full MESA-SSL, with singleton acceptance $0.942\pm0.008$ and conditional singleton error $0.069\pm0.017$). Because these synthetic experiments use $T=1$ snapshots, they do not substitute for compute-matched comparisons against temporal models such as TS2Vec~\cite{yue2022ts2vec}, TimeMAE~\cite{cheng2026timemae}, VICReg~\cite{bardes2022vicreg}, or MOMENT~\cite{goswami2024moment}.
+
+To exercise an HCLM-inspired release screen on the trained full anchored model, a candidate is adapted for $25$ epochs to $600$ unlabelled shifted samples via reconstruction alone while keeping the classifier fixed. A disjoint $400$-sample source audit checks whether concept MSE, task log loss, and view-residual error stay within $1.02$ times the frozen baseline plus $0.0005$. As shown in Table~\ref{tab:adapt}, the screen rejects four of five candidates and accepts one; mean source concept MSE rises from $0.0159$ (frozen) to $0.0185$ (unconditional update) and source log loss rises from $0.2975$ to $0.3080$. Gated adaptation does not outperform freezing on the $700$-sample shifted test ($0.892$ vs.\ $0.894$), illustrating that source risk retention guards against degradation without guaranteeing shifted accuracy gains.
+
+\begin{table}[ht]
+\centering
+\caption{Synthetic adaptation controls over five seeds (mean $\pm$ SD). Source concept MSE, task log loss, and view residuals govern the three-risk release screen~\cite{tran2026hclm}; shifted outcomes are used only for evaluation.}
+\label{tab:adapt}
+\begingroup\small\setstretch{1.05}\setlength{\tabcolsep}{4pt}
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}Xcc@{}}
+\toprule
+Update policy & Shifted macro-F1 $\uparrow$ & Release count \\
+\midrule
+Frozen model (study control) & $0.894\pm0.038$ & --- \\
+Unconditional reconstruction update (study control) & $0.892\pm0.027$ & $5/5$ \\
+HCLM-inspired three-risk screen~\cite{tran2026hclm} & $0.892\pm0.038$ & $1/5$ \\
+\bottomrule
+\end{tabularx}\endgroup
+\end{table}
+
+Because the five-seed experiments ($0$--$4$) served as development pilots, we conduct an independent validation across ten previously unused seeds ($10$--$19$) with balanced task-label budgets ($75$, $15$, and $3$ labels, i.e., $25$, $5$, and $1$ per class), comparing MESA-SSL ablations against MIR-SSL under 1-view and 2-view inference (Eq.~\eqref{eq:fusion}). Each model receives identical per-seed task-label indices, $2{,}800$ source pairs, and $1{,}700$ untouched test examples. Table~\ref{tab:independent} summarizes the results.
+
+\begin{table}[ht]
+\centering
+\caption{Independent synthetic evaluation over ten held-out seeds ($10$--$19$, mean $\pm$ SD). $F1_0$ uses the predefined mechanism rule; $F1_3$, $F1_{15}$, and $F1_{75}$ use balanced LR probes. Concept refs.\ denotes the fraction of pretraining samples with measured anchors.}
+\label{tab:independent}
+\begingroup\footnotesize\setstretch{1.0}\setlength{\tabcolsep}{2.5pt}
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{3.8cm}*{5}{>{\centering\arraybackslash}X}>{\centering\arraybackslash}p{1.2cm}@{}}
+\toprule
+Representation and inference & $F1_0$ & $F1_3$ & $F1_{15}$ & $F1_{75}$ & \makecell{Concept\\RMSE\,$\downarrow$} & \makecell{Concept\\refs.} \\
+\midrule
+AE~\cite{hinton2006ae}, 1-view & --- & $0.470\pm0.102$ & $0.651\pm0.083$ & $0.724\pm0.073$ & --- & $0$ \\
+\addlinespace[3pt]
+MESA-SSL (equivariance-only), 2-view & $0.919\pm0.009$ & $0.522\pm0.110$ & $0.805\pm0.065$ & $0.917\pm0.012$ & $0.241\pm0.004$ & $0$ \\
+\addlinespace[3pt]
+MESA-SSL (anchor-only), 2-view & $0.950\pm0.006$ & $0.539\pm0.126$ & $0.822\pm0.065$ & $0.926\pm0.015$ & $0.097\pm0.003$ & $12\%$ \\
+\addlinespace[3pt]
+MESA-SSL (full), 1-view & $0.936\pm0.008$ & $0.531\pm0.125$ & $0.816\pm0.067$ & $0.913\pm0.016$ & $0.123\pm0.002$ & $12\%$ \\
+\addlinespace[3pt]
+MESA-SSL (full), 2-view & $0.950\pm0.007$ & $0.538\pm0.123$ & $0.820\pm0.066$ & $0.926\pm0.015$ & $0.096\pm0.002$ & $12\%$ \\
+\addlinespace[3pt]
+MIR-SSL (anchor-free), 1-view & $0.932\pm0.005$ & $0.536\pm0.124$ & $0.813\pm0.059$ & $0.911\pm0.014$ & $0.136\pm0.004$ & $0$ \\
+\addlinespace[3pt]
+MIR-SSL (anchor-free), 2-view & $0.948\pm0.005$ & $0.543\pm0.126$ & $0.816\pm0.058$ & $0.924\pm0.012$ & $0.114\pm0.004$ & $0$ \\
+\addlinespace[3pt]
+MIR-SSL (anchored), 2-view & $0.951\pm0.006$ & $0.542\pm0.127$ & $0.818\pm0.061$ & $0.926\pm0.015$ & $0.096\pm0.003$ & $12\%$ \\
+\bottomrule
+\end{tabularx}
+\par\vspace{3pt}\noindent\begin{minipage}{\linewidth}\footnotesize
+MESA-SSL and MIR-SSL configurations follow Eqs.~\eqref{eq:joint} and~\eqref{eq:mir}; 2-view rows use Eq.~\eqref{eq:fusion}. LR probes follow~\cite{cox1958logistic,mcfadden1974logit}. Dashes indicate undefined physical rules or concept RMSE for AE.
+\end{minipage}\endgroup
+\end{table}
+
+Across ten matched seeds, 2-view fusion raises full MESA-SSL $F1_{75}$ from $0.9126$ to $0.9264$ (paired gain $0.0139\pm0.0068$, 95\% $t$-interval $[0.0090,0.0187]$, positive in all ten seeds), lowers concept RMSE by $21.4\%$ from $0.1226$ to $0.0964$ (change $[-0.0274,-0.0251]$), and increases rule-based $F1_0$ from $0.9363$ to $0.9501$. Without concept anchors, 2-view MIR-SSL reaches $F1_{75}=0.9240\pm0.0120$, concept RMSE $0.1141\pm0.0044$, and $F1_0=0.9478\pm0.0053$, closely tracking anchored MESA-SSL (paired $F1_{75}$ difference $0.0025$, 95\% interval $[-0.0012,0.0062]$) at the cost of intervention metadata, a known reference mean, and two test views. Importantly, anchor-only 2-view MESA-SSL attains $F1_{75}=0.9258$, virtually identical to full MESA-SSL ($0.9264$): while the experiment supports mechanism-informed representations and paired fusion over reconstruction-only SSL, it does not isolate a predictive advantage for the combined MESA loss over a strongly calibrated anchor-only model. Furthermore, $K$-means clustering~\cite{lloyd1982kmeans} on 2-view MESA-SSL yields an adjusted Rand index (ARI)~\cite{hubert1985ari} of only $0.182$, confirming that label-free physical rule inference differs from unsupervised class discovery.
+
+Table~\ref{tab:explainaudit} reports intervention and semantic audits over the same ten seeds for strong interventions ($|\Delta|>0.25$). Anchor-free MIR-SSL keeps the neural residual to $0.16\%$ of total concept energy and improves changed-concept identification slightly from $0.924$ (pure GLS~\cite{aitken1936gls}) to $0.927$, with sign agreement $0.994$. Because this gain is modest, errors in physical intervention direction, unobserved cross-effects, and invalid reference means remain critical failure modes. Table~\ref{tab:gateaudit} evaluates the unlabelled nuisance-shift screen across ten disjoint seeds: it accepts $10/10$ strong nuisance shifts ($+9$ sensor units, raising macro-F1 from $0.777\pm0.064$ to $0.910\pm0.022$, a gain of $0.134$) while rejecting all $10/10$ runs containing a simultaneous $+1$ concept shift as well as modest $+3$ and $+6$ nuisance shifts, trading away minor accuracy gains to avoid unsupported releases.
+
+\begin{table}[ht]
+\centering
+\caption{Intervention and semantic audits over ten independent seeds for strong interventions ($|\Delta|>0.25$). Residual energy is the neural-residual squared energy divided by total concept energy.}
+\label{tab:explainaudit}
+\begingroup\footnotesize\setstretch{1.0}\setlength{\tabcolsep}{3pt}
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{4.2cm}*{5}{>{\centering\arraybackslash}X}@{}}
+\toprule
+Method and source & \makecell{$\Delta$-RMSE\\$\downarrow$} & \makecell{Correct\\concept\,$\uparrow$} & Sign\,$\uparrow$ & \makecell{Off-target\\magnitude\,$\downarrow$} & \makecell{Residual\\energy\,$\downarrow$} \\
+\midrule
+Instrumented GLS~\cite{aitken1936gls} (anchor-free) & $0.162$ & $0.924$ & $0.993$ & $0.130$ & $0$ \\
+\addlinespace[3pt]
+MIR-SSL (anchor-free) & $0.154$ & $0.927$ & $0.994$ & $0.123$ & $0.0016$ \\
+\addlinespace[3pt]
+MIR-SSL (anchored, $12\%$) & $0.156$ & $0.925$ & $0.994$ & $0.124$ & $0.0042$ \\
+\addlinespace[3pt]
+MESA-SSL (full, $12\%$) & $0.154$ & $0.924$ & $0.994$ & $0.122$ & --- \\
+\bottomrule
+\end{tabularx}
+\par\vspace{3pt}\noindent\begin{minipage}{\linewidth}\footnotesize
+Instrumented GLS is the linear-only control in Eq.~\eqref{eq:wls}; MESA-SSL and MIR-SSL are study-specific variants. Residual energy measures departure from the linear inverse rather than causal validity.
+\end{minipage}\endgroup
+\end{table}
+
+\begin{table}[ht]
+\centering
+\caption{Disjoint ten-seed target-shift evaluation of the HCLM-inspired nuisance screen~\cite{tran2026hclm} using $600$ unlabelled correction samples, $400$ screening samples, and $700$ untouched evaluation samples.}
+\label{tab:gateaudit}
+\begingroup\small\setstretch{1.05}\setlength{\tabcolsep}{4pt}
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}Xccc@{}}
+\toprule
+Target shift & Frozen F1 $\uparrow$ & Screened F1 $\uparrow$ & Accepted proposals \\
+\midrule
+Nuisance mean $+3$ & $0.901\pm0.025$ & $0.901\pm0.025$ & $0/10$ \\
+Nuisance mean $+6$ & $0.851\pm0.042$ & $0.851\pm0.042$ & $0/10$ \\
+Nuisance mean $+9$ & $0.777\pm0.064$ & $\mathbf{0.910\pm0.022}$ & $10/10$ \\
+Nuisance $+9$, concept 1 $+1$ & $0.757\pm0.060$ & $0.757\pm0.060$ & $0/10$ \\
+\bottomrule
+\end{tabularx}\endgroup
+\end{table}
+
+To test heteroscedastic multi-view fusion across ten untouched seeds ($30$--$39$), we generate three corrected views per state with additional channel-noise standard deviations $(0.15, 0.50, 1.00)$ using anchor-free MIR-SSL ($\lambda_r=1$). Source-only three-cornered-hat estimation (Eq.~\eqref{eq:trivar}) fits inverse-variance weights without class or concept labels, yielding mean weights near $(0.67, 0.25, 0.08)$ with zero nonpositive variance estimates. As reported in Table~\ref{tab:threeview}, variance-weighted fusion outperforms equal three-view averaging by $0.0537$ in $F1_{75}$ (95\% $t$-interval $[0.0483,0.0591]$, $p=3.2\times10^{-9}$) and lowers concept RMSE by $0.1025$ ($[-0.1060,-0.0990]$), while exceeding the predeclared best single channel by $0.0061$ in $F1_{75}$ ($[0.0006,0.0117]$). At the extreme $3$-label budget, two-view equal fusion ($0.543$) slightly exceeds weighted fusion ($0.529$), confirming that label-free variance calibration primarily prevents degradation from noisy channels rather than guaranteeing uniform few-label dominance.
+
+\begin{table}[ht]
+\centering
+\caption{Heteroscedastic three-view fusion over ten independent seeds ($30$--$39$, mean $\pm$ SD) using the same anchor-free MIR-SSL encoder.}
+\label{tab:threeview}
+\begingroup\small\setstretch{1.05}\setlength{\tabcolsep}{4pt}
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}Xccc@{}}
+\toprule
+Fusion policy and source & $F1_0^{\dagger}$ & $F1_{75}$ & Concept RMSE $\downarrow$\\
+\midrule
+Single view (control) & $0.912\pm0.009$ & $0.896\pm0.013$ & $0.168\pm0.004$\\
+Equal mean, 2-view (control) & $0.891\pm0.007$ & $0.877\pm0.015$ & $0.205\pm0.003$\\
+Equal mean, 3-view (control) & $0.857\pm0.007$ & $0.848\pm0.009$ & $0.267\pm0.004$\\
+Variance-weighted, 3-view~\cite{gray1974threecornered,aitken1936gls} & $\mathbf{0.914\pm0.007}$ & $\mathbf{0.902\pm0.009}$ & $\mathbf{0.165\pm0.004}$\\
+\bottomrule
+\end{tabularx}
+\par\vspace{3pt}\noindent\begin{minipage}{\linewidth}\footnotesize
+$^{\dagger}$No task labels; uses the predeclared class rule and recorded increments. Variance-weighted fusion applies Eq.~\eqref{eq:trivar} with $15\%$ pooled-variance shrinkage.
+\end{minipage}\endgroup
+\end{table}
+
+Because Eq.~\eqref{eq:trivar} assumes conditionally independent errors and accurate intervention metadata, we run a 20-seed analytic stress test (seeds $200$--$219$) with marginal error standard deviations $(0.15, 0.50, 1.00)$, shared pairwise Gaussian error correlation $\rho$, and uncalibrated test-time metadata noise $\tau$ on the second and third views. Table~\ref{tab:assumptionstress} exposes a material failure mode: under $\rho=0.65$, one-third of raw variance estimates turn nonpositive, and truncating them does not repair the violated independence assumption; under $\rho=0.30$, no raw estimate is nonpositive yet fusion RMSE still climbs from $0.166$ to $0.290$. Thus, positivity checks alone cannot certify multi-view fusion.
+
+\begin{table}[ht]
+\centering
+\caption{Assumption stress test over twenty independent analytic trials ($200$--$219$); mean held-out concept RMSE under error correlation $\rho$ and uncalibrated metadata noise $\tau$.}
+\label{tab:assumptionstress}
+\begingroup\small\setstretch{1.05}\setlength{\tabcolsep}{4pt}
+\begin{tabularx}{\linewidth}{@{}*{5}{>{\centering\arraybackslash}X}@{}}
+\toprule
+$\rho$ & \makecell{Metadata\\noise $\tau$} & Single view & \makecell{Equal mean,\\3-view} & \makecell{Variance-weighted,\\3-view}\\
+\midrule
+$0.00$ & $0.00$ & $\mathbf{0.150}$ & $0.377$ & $0.166$\\
+$0.30$ & $0.00$ & $\mathbf{0.150}$ & $0.435$ & $0.290$\\
+$0.65$ & $0.00$ & $\mathbf{0.150}$ & $0.496$ & $0.448$\\
+$0.00$ & $0.35$ & $\mathbf{0.150}$ & $0.411$ & $0.183$\\
+$0.30$ & $0.70$ & $\mathbf{0.150}$ & $0.545$ & $0.423$\\
+\bottomrule
+\end{tabularx}\endgroup
+\end{table}
+
+Finally, we evaluate masked-concept transfer on three public measured datasets distributed via scikit-learn~\cite{pedregosa2011sklearn}: Breast Cancer Wisconsin (Diagnostic) ($569$ cases, $30$ features, $2$ classes)~\cite{wolberg1993wdbc}, Optical Digits ($1{,}797$ images, $8\times8$, $10$ classes)~\cite{alpaydin1998digits}, and Wine ($178$ records, $13$ features, $3$ classes)~\cite{aeberhard1992wine}. None of these datasets supplies verified physical intervention increments $\Delta$, so concepts are defined as deterministic measured aggregates ($10$ morphology-family means, $16$ two-by-two pixel averages, and $13$ standardized chemical assays). Across five stratified 70/30 splits (seeds $100$--$104$), encoders of width $(128,96)$ trained for $50$ epochs are evaluated with frozen $\ell_2$-regularized LR probes ($C=1$, at most $1{,}500$ iterations) at five labels per class (Table~\ref{tab:real}); DAE + LR uses $0.10$-SD Gaussian noise and $0.12$ masking, and VICReg-style + LR uses invariance, variance, and covariance weights $(16, 14, 1.2)$. Results are mixed: MESA-SSL (masked) trails Raw + LR on Breast Cancer ($0.878$ vs.\ $0.888$) and Digits ($0.807$ vs.\ $0.840$) and trails Raw + RBF-SVM on Wine ($0.931$ vs.\ $0.949$). At $2$ labels per class, masked-concept vs.\ raw macro-F1 is $0.861$ vs.\ $0.851$ (Breast Cancer), $0.681$ vs.\ $0.736$ (Digits), and $0.843$ vs.\ $0.822$ (Wine); at $20$ labels per class, $0.926$ vs.\ $0.971$, $0.889$ vs.\ $0.927$, and $0.971$ vs.\ $0.971$. Unsupervised $K$-means ARI scores for MESA-SSL ($0.634\pm0.037$, $0.470\pm0.078$, $0.842\pm0.086$) also remain below raw features ($0.650\pm0.045$, $0.529\pm0.051$, $0.886\pm0.076$). Against held-out measured aggregates, concept RMSE is $0.150\pm0.007$, $0.129\pm0.011$, and $0.375\pm0.039$, and under $0.10$-SD input perturbations inferred concept shifts remain smaller than aggregate shifts ($0.045$, $0.037$, $0.070$ vs.\ $0.057$, $0.050$, $0.102$).
+
+\begin{table}[ht]
+\centering
+\caption{Held-out real-measurement macro-F1 with five task labels per class (mean $\pm$ SD over five stratified splits, seeds $100$--$104$). None of the datasets supplies verified intervention metadata.}
+\label{tab:real}
+\begingroup\small\setstretch{1.05}\setlength{\tabcolsep}{4pt}
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}Xccc@{}}
+\toprule
+Representation + classifier (source) & \makecell{Breast Cancer\\\cite{wolberg1993wdbc}} & \makecell{Digits\\\cite{alpaydin1998digits}} & \makecell{Wine\\\cite{aeberhard1992wine}} \\
+\midrule
+Raw + LR~\cite{cox1958logistic,mcfadden1974logit} & $\mathbf{0.888\pm0.048}$ & $\mathbf{0.840\pm0.013}$ & $0.924\pm0.015$\\
+\addlinespace[3pt]
+Raw + RBF-SVM~\cite{cortes1995svm} & $0.852\pm0.037$ & $0.801\pm0.028$ & $\mathbf{0.949\pm0.023}$\\
+\addlinespace[3pt]
+PCA + LR~\cite{pearson1901pca} & $0.701\pm0.092$ & $0.816\pm0.029$ & $0.806\pm0.099$\\
+\addlinespace[3pt]
+Aggregates + LR (study control) & $0.881\pm0.048$ & $0.751\pm0.021$ & $0.924\pm0.015$\\
+\addlinespace[3pt]
+DAE + LR~\cite{vincent2008dae} & $0.872\pm0.049$ & $0.839\pm0.015$ & $0.943\pm0.024$\\
+\addlinespace[3pt]
+VICReg-style + LR~\cite{bardes2022vicreg} & $0.849\pm0.073$ & $0.839\pm0.046$ & $0.942\pm0.033$\\
+\addlinespace[3pt]
+MESA-SSL (masked) + LR (this study) & $0.878\pm0.056$ & $0.807\pm0.017$ & $0.931\pm0.015$\\
+\bottomrule
+\end{tabularx}
+\par\vspace{3pt}\noindent\begin{minipage}{\linewidth}\footnotesize
+All encoders are frozen. DAE and VICReg-style are local adaptations of the cited objectives; Raw + LR, PCA + LR, and Raw + RBF-SVM use scikit-learn~\cite{pedregosa2011sklearn}.
+\end{minipage}\endgroup
+\end{table}
+
+\section{Discussion}
+Mechanism equivariance shifts the role of view transformations from implicit invariance assumptions to explicit, auditable training specifications. Whereas standard contrastive or masked objectives discard transformation semantics or rely on uncalibrated latent factors, Eq.~\eqref{eq:equiv} penalizes only the unexplained discrepancy between learned concept differences and declared increments. This structure makes specification errors inspectable on held-out pairs, yet it introduces a clear operational trade-off: false or confounded intervention metadata can bias semantic coordinates more severely than weak generic augmentations, because the inverse solver treats $\Delta$ as ground-truth calibration.
+
+Theorem~\ref{thm:path} and Corollary~\ref{cor:offset} also clarify how physical calibration budgets should be allocated. Rather than collecting concept references uniformly, practitioners can place sparse anchors and design controlled perturbations to shorten the longest trusted path to high-priority operating regimes. Crucially, graph density alone is insufficient: a dense graph containing unverified edges degrades concept recovery faster than a sparser graph built from calibrated interventions. Similarly, the concept-only readout in Eq.~\eqref{eq:score} guarantees algebraic completeness at the logit level, but restricting predictions to additive concept terms can sacrifice accuracy relative to unconstrained nonlinear classifiers when key interactions are omitted. Explicitly named pairwise interactions $w_{y,kl}c_kc_l$ or monotone concept modules offer structured extensions without reopening an opaque nuisance bypass.
+
+The distinction between representation adaptation and release governance is equally consequential. As the adaptation controls and stress tests demonstrate, lowering reconstruction error or obtaining positive variance estimates does not certify downstream safety. Correlated channel errors ($\rho=0.30$) doubled fusion RMSE without triggering nonpositivity flags, and unguarded updates degraded source concept fidelity. Operational deployment therefore requires independent verification of error decorrelation, trustworthy metadata, and human-authorized release thresholds rather than automated heuristics alone.
+
+Several scope boundaries govern the present findings. First, the instrumented experiments use synthetic $T=1$ sensor snapshots with known $\Delta$ and $m_c=0$, and the public measured datasets lack verified physical interventions; compute-matched comparisons against temporal sequence models such as TS2Vec~\cite{yue2022ts2vec}, TimeMAE~\cite{cheng2026timemae}, MOMENT~\cite{goswami2024moment}, ProtoSSL~\cite{song2026protossl}, and ConceptTime~\cite{abeywickrama2026concepttime} remain to be executed on instrumented time series. Second, the empirical release tests exercise a scalar three-risk screen rather than the full gradient-constrained quadratic program in Eq.~\eqref{eq:controller} or human-in-the-loop clinical/industrial trials.
+
+\section{Conclusions}
+This study examined how externally calibrated mechanism interventions and sparse physical references can anchor self-supervised representations to named, auditable concepts while separating representation updates from deployment release. Across controlled simulations, instrumenting view pairs with signed increments enabled both anchored MESA-SSL and anchor-free MIR-SSL to recover physical concept coordinates and achieve strong few-label classification ($F1_{75}=0.924$--$0.926$) without task labels during pretraining, while keeping the nonlinear residual below $0.2\%$ of concept energy. When three corrected views were available under conditional independence, label-free three-cornered-hat variance estimation protected against noisy channels, raising heteroscedastic $F1_{75}$ from $0.848$ to $0.902$ and cutting concept RMSE from $0.267$ to $0.165$.
+
+By integrating an instrumental GLS inverse, a bounded nonlinear residual, unlabelled three-view variance calibration, and an HCLM-inspired release screen into a single formulation, this work bridges three previously separate lines of research: equivariant self-supervised learning, concept-bottleneck interpretability, and metrological sensor fusion. At the same time, the negative findings define the boundaries of the approach: anchor-only calibration matched full MESA-SSL when anchors were present, masked-concept transfer without physical interventions trailed unconstrained linear and kernel baselines on public tabular benchmarks, and correlated view errors defeated naive variance positivity checks.
+
+Practically, these results indicate that mechanism-equivariant SSL is best suited to instrumented cyber-physical, industrial, or physiological monitoring pipelines where controlled setpoint perturbations or multi-sensor redundancy exist, and where release gates can enforce decorrelation and metadata checks before model updates take effect. The most immediate next step is to evaluate the full framework—including the gradient-constrained controller and compute-matched temporal SSL baselines—on recorded multivariate time series with independently measured physical interventions and prospective outcome audits.
+
+\section*{Funding}\label{sec:funding}
+This research received no specific grant from any funding agency in the public, commercial, or not-for-profit sectors.
+
+\section*{Declaration of competing interest}\label{sec:disclosure}
+The authors declare that they have no known competing financial interests or personal relationships that could have influenced the work reported in this paper.
+
+\section*{Data and code availability}
+The measured benchmark datasets are publicly distributed through the scikit-learn library. All simulator data, per-seed numerical records, and analysis scripts are included in the accompanying reproducibility package. No proprietary industrial or patient-level records are claimed.
+
+\bibliographystyle{ieeetr}
+\bibliography{references}
+
+\end{document}
